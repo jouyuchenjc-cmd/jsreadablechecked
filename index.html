@@ -138,7 +138,12 @@ html, body { height: 100%; font-family: 'Noto Sans TC', sans-serif; }
 .grad-angle { flex:1; accent-color:#548EB8; cursor:pointer; }
 .grad-deg { font-size:13px; font-weight:600; color:#548EB8; background:#EDE8DF; border-radius:7px; padding:4px 10px; min-width:52px; text-align:center; font-variant-numeric:tabular-nums; }
 .grad-lbl { font-size:12px; color:#5A6A7A; flex-shrink:0; }
-.grad-preview { height:56px; border-radius:10px; border:1.5px solid rgba(44,58,74,0.15); }
+.grad-pad { position:relative; width:100%; max-width:260px; aspect-ratio:1/1; margin:0 auto; border-radius:14px; border:1.5px solid rgba(44,58,74,0.2); touch-action:none; user-select:none; -webkit-user-select:none; }
+.grad-line { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.grad-handle { position:absolute; width:30px; height:30px; margin:-15px 0 0 -15px; border-radius:50%; border:3px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,0.35); display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,0.6); cursor:grab; }
+.grad-handle:active { cursor:grabbing; }
+.grad-swap { font-family:inherit; font-size:12px; font-weight:600; color:#548EB8; background:#EDE8DF; border:none; border-radius:7px; padding:5px 10px; cursor:pointer; flex-shrink:0; }
+.grad-swap:hover { background:#E3DDD1; }
 
 /* Page 2 content */
 .p2-content {
@@ -404,11 +409,15 @@ html, body { height: 100%; font-family: 'Noto Sans TC', sans-serif; }
           <div class="cb-hex" id="disp-bg2">#D6D1C8</div>
         </div>
         <div class="grad-row">
-          <span class="grad-lbl">角度</span>
-          <input class="grad-angle" type="range" id="bgAngle" min="0" max="360" step="1" value="165" oninput="onAngle(this.value)">
-          <span class="grad-deg" id="bgAngleVal">165°</span>
+          <span class="grad-lbl">在方框裡拖曳兩個圓點，決定開始色與終點色的位置</span>
+          <button class="grad-swap" onclick="swapGrad()" title="對調開始色與終點色">⇄ 對調</button>
         </div>
-        <div class="grad-preview" id="gradPreview"></div>
+        <div class="grad-pad" id="gradPad">
+          <svg class="grad-line" viewBox="0 0 100 100" preserveAspectRatio="none"><line id="gradLine" x1="15" y1="15" x2="85" y2="85" stroke="rgba(255,255,255,0.9)" stroke-width="0.8" stroke-dasharray="2 1.6" vector-effect="non-scaling-stroke"/></svg>
+          <div class="grad-handle" id="hStart" data-h="1">起</div>
+          <div class="grad-handle" id="hEnd" data-h="2">終</div>
+        </div>
+        <div class="grad-deg" id="bgAngleVal" style="align-self:center;">135°</div>
       </div>
     </div>
 
@@ -599,7 +608,7 @@ html, body { height: 100%; font-family: 'Noto Sans TC', sans-serif; }
 const LABELS = { bg2:'漸層終點色', bg:'背景色', hl:'Highlight', tx:'文字色', bt:'色塊文字', ct:'CTA' };
 
 let c = { bg2:'#E6E1D8', bg:'#EDE8DF', hl:'#548EB8', tx:'#2C3A4A', bt:'#FFFFFF', ct:'#C66240' };
-let bgAngle = 165;
+let bgP1 = {x:0.15,y:0.15}, bgP2 = {x:0.85,y:0.85};
 let bg2Custom = false;
 let popupKey = null;
 let currentFont = 'sans';
@@ -694,15 +703,59 @@ function onPick(k,val) {
 
 /* ── BG style ── */
 function getBg2() { return bg2Custom ? c.bg2 : adjustBrightness(c.bg,-12); }
+function bgGrad() {
+  let dx=bgP2.x-bgP1.x, dy=bgP2.y-bgP1.y;
+  if(Math.hypot(dx,dy)<0.02){ dx=0; dy=0.02; }
+  const len=Math.hypot(dx,dy), ux=dx/len, uy=dy/len;       // 方向（y 向下）
+  const angle=(Math.round(Math.atan2(ux,-uy)*180/Math.PI)+360)%360;
+  const a=angle*Math.PI/180, sx=Math.sin(a), sy=-Math.cos(a);
+  const L=Math.abs(sx)+Math.abs(sy);                        // 單位方形上漸層線長
+  const t=p=>((p.x-0.5)*sx+(p.y-0.5)*sy)/L+0.5;
+  return { angle, sx, sy, t1:t(bgP1), t2:t(bgP2) };
+}
 function bgCss() {
   const on=document.getElementById('bgStyleToggle').checked;
-  return on ? `linear-gradient(${bgAngle}deg,${c.bg},${getBg2()})` : c.bg;
+  if(!on) return c.bg;
+  const g=bgGrad();
+  return `linear-gradient(${g.angle}deg,${c.bg} ${(g.t1*100).toFixed(1)}%,${getBg2()} ${(g.t2*100).toFixed(1)}%)`;
 }
-function onAngle(v) {
-  bgAngle=Math.max(0,Math.min(360,+v||0));
-  document.getElementById('bgAngleVal').textContent=bgAngle+'°';
-  applyBgStyle();
+function updatePad() {
+  const pad=document.getElementById('gradPad'); if(!pad) return;
+  pad.style.background=bgCss();
+  const h1=document.getElementById('hStart'), h2=document.getElementById('hEnd');
+  h1.style.left=bgP1.x*100+'%'; h1.style.top=bgP1.y*100+'%'; h1.style.background=c.bg;
+  h2.style.left=bgP2.x*100+'%'; h2.style.top=bgP2.y*100+'%'; h2.style.background=getBg2();
+  const ln=document.getElementById('gradLine');
+  ln.setAttribute('x1',bgP1.x*100); ln.setAttribute('y1',bgP1.y*100);
+  ln.setAttribute('x2',bgP2.x*100); ln.setAttribute('y2',bgP2.y*100);
+  document.getElementById('bgAngleVal').textContent=bgGrad().angle+'°';
 }
+function swapGrad() {
+  const t=bgP1; bgP1=bgP2; bgP2=t;
+  updatePad(); applyBgStyle();
+}
+(function initPad(){
+  document.addEventListener('DOMContentLoaded',()=>{
+    const pad=document.getElementById('gradPad'); if(!pad) return;
+    let active=null;
+    pad.addEventListener('pointerdown',e=>{
+      const h=e.target.closest('.grad-handle');
+      if(!h) return;
+      active=h.dataset.h; pad.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    pad.addEventListener('pointermove',e=>{
+      if(!active) return;
+      const r=pad.getBoundingClientRect();
+      const x=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+      const y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+      if(active==='1') bgP1={x,y}; else bgP2={x,y};
+      updatePad(); applyBgStyle();
+    });
+    const end=()=>{ active=null; };
+    pad.addEventListener('pointerup',end); pad.addEventListener('pointercancel',end);
+    updatePad();
+  });
+})();
 function applyBgStyle() {
   const on=document.getElementById('bgStyleToggle').checked;
   const css=bgCss(), b2=getBg2();
@@ -713,7 +766,7 @@ function applyBgStyle() {
   else if(!on && card.parentNode===more) panel.before(card);
   document.getElementById('bgCardName').textContent=on?'開始色':'背景色';
   document.getElementById('bgCardDesc').textContent=on?'漸層起始的顏色':'整體頁面的底色';
-  document.getElementById('gradPreview').style.background=css;
+  updatePad();
   document.getElementById('sw-bg2').style.background=b2;
   document.getElementById('disp-bg2').textContent=b2;
   document.getElementById('pick-bg2').value=b2;
@@ -925,7 +978,7 @@ async function downloadImage() {
     y+=lblH;
 
     const bgOn=document.getElementById('bgStyleToggle').checked;
-    if(bgOn){ const a=bgAngle*Math.PI/180, dx=Math.sin(a), dy=-Math.cos(a), L=(Math.abs(IW*dx)+Math.abs(prevH*dy))/2, mx=PAD+IW/2, my=y+prevH/2; const g=ctx.createLinearGradient(mx-dx*L,my-dy*L,mx+dx*L,my+dy*L); g.addColorStop(0,c.bg); g.addColorStop(1,getBg2()); ctx.fillStyle=g; rrPath(PAD,y,IW,prevH,14); ctx.fill(); }
+    if(bgOn){ const G=bgGrad(), full=Math.abs(IW*G.sx)+Math.abs(prevH*G.sy), mx=PAD+IW/2, my=y+prevH/2; const g=ctx.createLinearGradient(mx+G.sx*full*(G.t1-0.5),my+G.sy*full*(G.t1-0.5),mx+G.sx*full*(G.t2-0.5),my+G.sy*full*(G.t2-0.5)); g.addColorStop(0,c.bg); g.addColorStop(1,getBg2()); ctx.fillStyle=g; rrPath(PAD,y,IW,prevH,14); ctx.fill(); }
     else fillRR(PAD,y,IW,prevH,14,c.bg);
 
     let iy=y+pp;
